@@ -1,281 +1,272 @@
-class VoiceTransformer {
-    constructor() {
-        this.audioContext = null;
-        this.microphone = null;
-        this.analyser = null;
-        this.currentEffect = 'none';
-        this.activeNodes = [];
-        this.outputGain = null;
-        this.isRecording = false;
+document.addEventListener('DOMContentLoaded', () => {
+    const startBtn = document.getElementById('start-btn');
+    const effectButtons = document.querySelectorAll('.effect-btn');
+    const effectGrid = document.getElementById('effect-buttons');
+    const canvas = document.getElementById('visualizer');
+    const canvasCtx = canvas.getContext('2d');
 
-        // UI Elements
-        this.toggleBtn = document.getElementById('toggle-mic');
-        this.statusIndicator = document.getElementById('status-indicator');
-        this.statusText = this.statusIndicator.querySelector('.status-text');
-        this.canvas = document.getElementById('visualizer');
-        this.ctx = this.canvas.getContext('2d');
-        this.effectButtons = document.querySelectorAll('.effect-card');
-        this.volumeSlider = document.getElementById('output-volume');
+    let audioContext;
+    let microphoneStream;
+    let inputSource;
+    let outputGain;
+    let analyser;
+    let currentEffect = 'normal';
+    let isRunning = false;
+    let animationId;
 
-        // Bind events
-        this.toggleBtn.addEventListener('click', () => this.toggleMicrophone());
-        this.volumeSlider.addEventListener('input', (e) => this.setVolume(e.target.value));
-        this.effectButtons.forEach(btn => {
-            btn.addEventListener('click', () => this.setEffect(btn.dataset.effect));
+    // Node references for effects
+    let nodes = [];
+
+    startBtn.addEventListener('click', toggleAudio);
+
+    effectButtons.forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            if (!isRunning) return;
+            effectButtons.forEach(b => b.classList.remove('active'));
+            e.target.classList.add('active');
+            currentEffect = e.target.getAttribute('data-effect');
+            applyEffect(currentEffect);
         });
+    });
 
-        // Initialize canvas size
-        this.resizeCanvas();
-        window.addEventListener('resize', () => this.resizeCanvas());
+    async function toggleAudio() {
+        if (isRunning) {
+            stopAudio();
+        } else {
+            await startAudio();
+        }
     }
 
-    resizeCanvas() {
-        this.canvas.width = this.canvas.offsetWidth * window.devicePixelRatio;
-        this.canvas.height = this.canvas.offsetHeight * window.devicePixelRatio;
-        this.ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
-    }
-
-    async initAudio() {
+    async function startAudio() {
         try {
-            const stream = await navigator.mediaDevices.getUserMedia({
-                audio: {
-                    echoCancellation: false,
-                    noiseSuppression: false,
-                    autoGainControl: false
-                }
-            });
+            audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            microphoneStream = await navigator.mediaDevices.getUserMedia({ audio: true });
 
-            this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
-            this.microphone = this.audioContext.createMediaStreamSource(stream);
+            inputSource = audioContext.createMediaStreamSource(microphoneStream);
+            outputGain = audioContext.createGain();
+            analyser = audioContext.createAnalyser();
 
-            this.analyser = this.audioContext.createAnalyser();
-            this.analyser.fftSize = 2048;
+            analyser.fftSize = 2048;
 
-            this.outputGain = this.audioContext.createGain();
-            this.outputGain.gain.value = this.volumeSlider.value;
+            // Connect graph: Input -> Effect (placeholder) -> Analyser -> Destination
+            // We'll set up the effect chain in applyEffect
+            applyEffect(currentEffect);
 
-            this.updateGraph();
-            this.startVisualization();
+            visualize();
 
-            return true;
+            startBtn.textContent = 'Stop Microphone';
+            startBtn.classList.add('active'); // Add styling for active state if needed
+            effectGrid.classList.remove('disabled');
+            isRunning = true;
         } catch (err) {
             console.error('Error accessing microphone:', err);
-            alert('Could not access microphone. Please ensure permissions are granted.');
-            return false;
+            alert('Could not access microphone. Please ensure you have granted permission.');
         }
     }
 
-    async toggleMicrophone() {
-        if (!this.audioContext) {
-            const success = await this.initAudio();
-            if (!success) return;
+    function stopAudio() {
+        if (microphoneStream) {
+            microphoneStream.getTracks().forEach(track => track.stop());
+        }
+        if (audioContext) {
+            audioContext.close();
+        }
+        if (animationId) {
+            cancelAnimationFrame(animationId);
         }
 
-        if (this.isRecording) {
-            this.audioContext.suspend();
-            this.toggleBtn.classList.remove('recording');
-            this.toggleBtn.querySelector('.text').textContent = 'Start Microphone';
-            this.statusIndicator.classList.remove('active');
-            this.statusText.textContent = 'Microphone Paused';
-        } else {
-            this.audioContext.resume();
-            this.toggleBtn.classList.add('recording');
-            this.toggleBtn.querySelector('.text').textContent = 'Stop Microphone';
-            this.statusIndicator.classList.add('active');
-            this.statusText.textContent = 'Microphone Active';
-        }
-        this.isRecording = !this.isRecording;
+        // Clear visualization
+        canvasCtx.clearRect(0, 0, canvas.width, canvas.height);
+
+        startBtn.textContent = 'Start Microphone';
+        effectGrid.classList.add('disabled');
+        isRunning = false;
     }
 
-    setVolume(value) {
-        if (this.outputGain && this.audioContext) {
-            this.outputGain.gain.setTargetAtTime(value, this.audioContext.currentTime, 0.05);
-        }
-    }
-
-    setEffect(effect) {
-        this.currentEffect = effect;
-
-        // Update UI
-        this.effectButtons.forEach(btn => {
-            btn.classList.toggle('active', btn.dataset.effect === effect);
+    function disconnectNodes() {
+        if (inputSource) inputSource.disconnect();
+        nodes.forEach(node => {
+            if (node) node.disconnect();
+            // Stop oscillators if they exist
+            if (node.stop) {
+                try { node.stop(); } catch (e) { }
+            }
         });
-
-        if (this.audioContext && this.microphone) {
-            this.updateGraph();
-        }
+        nodes = [];
     }
 
-    clearNodes() {
-        this.activeNodes.forEach(node => {
-            node.disconnect();
-        });
-        this.activeNodes = [];
-        this.microphone.disconnect();
-    }
+    function applyEffect(effect) {
+        if (!audioContext) return;
 
-    updateGraph() {
-        this.clearNodes();
+        // Disconnect previous graph to rebuild
+        disconnectNodes();
 
-        let input = this.microphone;
-        let chain = [];
+        // Check if inputSource is valid before connecting
+        if (!inputSource) return;
 
-        switch (this.currentEffect) {
-            case 'alien': {
-                // Ring Modulation
-                const osc = this.audioContext.createOscillator();
-                const modulation = this.audioContext.createGain();
-                osc.type = 'sine';
-                osc.frequency.value = 30;
-                osc.start();
+        // Base connection: Input -> [Effect Chain] -> Analyser -> Destination
+        // We will build the chain and store nodes in 'nodes' array for cleanup
 
-                const ringGain = this.audioContext.createGain();
-                ringGain.gain.value = 0.5;
+        let lastNode = inputSource;
 
-                input.connect(ringGain);
-                osc.connect(modulation.gain);
-                ringGain.connect(modulation);
-
-                chain = [ringGain, modulation, osc];
-                input = modulation;
+        switch (effect) {
+            case 'normal':
+                // Direct connection
                 break;
-            }
 
-            case 'robot': {
-                // Distortion + Sawtooth modulation
-                const dist = this.audioContext.createWaveShaper();
-                dist.curve = this.makeDistortionCurve(400);
-
-                const robotFilter = this.audioContext.createBiquadFilter();
-                robotFilter.type = 'peaking';
-                robotFilter.frequency.value = 1000;
-                robotFilter.Q.value = 10;
-                robotFilter.gain.value = 20;
-
-                input.connect(dist);
-                dist.connect(robotFilter);
-
-                chain = [dist, robotFilter];
-                input = robotFilter;
+            case 'robot':
+                const robotHandles = createRingModulator(audioContext, inputSource);
+                lastNode = robotHandles.output;
+                nodes.push(robotHandles.osc, robotHandles.gain);
                 break;
-            }
 
-            case 'chipmunk': {
-                const hp = this.audioContext.createBiquadFilter();
-                hp.type = 'highpass';
-                hp.frequency.value = 800;
-
-                const peak = this.audioContext.createBiquadFilter();
-                peak.type = 'peaking';
-                peak.frequency.value = 1500;
-                peak.gain.value = 15;
-                peak.Q.value = 1;
-
-                input.connect(hp);
-                hp.connect(peak);
-                chain = [hp, peak];
-                input = peak;
+            case 'alien':
+                const alienHandles = createVibrato(audioContext, inputSource);
+                lastNode = alienHandles.output;
+                nodes.push(alienHandles.delay, alienHandles.osc, alienHandles.oscGain);
                 break;
-            }
 
-            case 'monster': {
-                const lp = this.audioContext.createBiquadFilter();
-                lp.type = 'lowpass';
-                lp.frequency.value = 400;
-
-                const monsterDist = this.audioContext.createWaveShaper();
-                monsterDist.curve = this.makeDistortionCurve(100);
-
-                input.connect(lp);
-                lp.connect(monsterDist);
-                chain = [lp, monsterDist];
-                input = monsterDist;
+            case 'scary':
+                const scaryHandles = createScaryVoice(audioContext, inputSource);
+                lastNode = scaryHandles.output;
+                nodes.push(scaryHandles.distortion, scaryHandles.filter);
                 break;
-            }
 
-            case 'telephone': {
-                const bandpass = this.audioContext.createBiquadFilter();
-                bandpass.type = 'bandpass';
-                bandpass.frequency.value = 1500;
-                bandpass.Q.value = 1.0;
-
-                input.connect(bandpass);
-                chain = [bandpass];
-                input = bandpass;
+            case 'echo':
+                const echoHandles = createEcho(audioContext, inputSource);
+                lastNode = echoHandles.output;
+                nodes.push(echoHandles.delay, echoHandles.feedback, echoHandles.mix);
                 break;
-            }
         }
 
-        // Connect chain and analyser
-        input.connect(this.analyser);
-        this.analyser.connect(this.outputGain);
-        this.outputGain.connect(this.audioContext.destination);
-
-        // Keep track of nodes to disconnect later
-        this.activeNodes = chain;
+        // Final connection to Analyser -> Destination
+        lastNode.connect(analyser);
+        analyser.connect(audioContext.destination);
     }
 
-    makeDistortionCurve(amount) {
+    // --- Effect Implementation Helpers ---
+
+    function createRingModulator(ctx, source) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = 500;
+
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+
+        source.connect(gain);
+        osc.connect(gain.gain);
+        osc.start();
+
+        return { output: gain, osc, gain };
+    }
+
+    function createVibrato(ctx, source) {
+        const delay = ctx.createDelay();
+        delay.delayTime.value = 0.03;
+
+        const osc = ctx.createOscillator();
+        osc.frequency.value = 10;
+
+        const oscGain = ctx.createGain();
+        oscGain.gain.value = 0.005;
+
+        osc.connect(oscGain);
+        oscGain.connect(delay.delayTime);
+
+        source.connect(delay);
+        osc.start();
+
+        return { output: delay, delay, osc, oscGain };
+    }
+
+    function createScaryVoice(ctx, source) {
+        const distortion = ctx.createWaveShaper();
+        distortion.curve = makeDistortionCurve(400);
+        distortion.oversample = '4x';
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = "lowpass";
+        filter.frequency.value = 1000;
+
+        source.connect(distortion);
+        distortion.connect(filter);
+
+        return { output: filter, distortion, filter };
+    }
+
+    function createEcho(ctx, source) {
+        const delay = ctx.createDelay();
+        delay.delayTime.value = 0.4;
+
+        const feedback = ctx.createGain();
+        feedback.gain.value = 0.4;
+
+        const mix = ctx.createGain();
+
+        source.connect(mix);
+        source.connect(delay);
+        delay.connect(mix);
+        delay.connect(feedback);
+        feedback.connect(delay);
+
+        return { output: mix, delay, feedback, mix };
+    }
+
+    function makeDistortionCurve(amount) {
         const k = typeof amount === 'number' ? amount : 50;
         const n_samples = 44100;
         const curve = new Float32Array(n_samples);
         const deg = Math.PI / 180;
         for (let i = 0; i < n_samples; ++i) {
-            const x = (i * 2) / n_samples - 1;
-            curve[i] = ((3 + k) * x * 20 * deg) / (Math.PI + k * Math.abs(x));
+            const x = i * 2 / n_samples - 1;
+            curve[i] = (3 + k) * x * 20 * deg / (Math.PI + k * Math.abs(x));
         }
         return curve;
     }
 
-    startVisualization() {
-        const bufferLength = this.analyser.frequencyBinCount;
+    // --- Visualization ---
+
+    function visualize() {
+        if (!isRunning) return;
+
+        animationId = requestAnimationFrame(visualize);
+
+        const bufferLength = analyser.frequencyBinCount;
         const dataArray = new Uint8Array(bufferLength);
 
-        const draw = () => {
-            requestAnimationFrame(draw);
+        analyser.getByteTimeDomainData(dataArray);
 
-            this.analyser.getByteTimeDomainData(dataArray);
+        canvasCtx.fillStyle = '#1e1e1e';
+        canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
 
-            const width = this.canvas.width / window.devicePixelRatio;
-            const height = this.canvas.height / window.devicePixelRatio;
+        canvasCtx.lineWidth = 3;
+        // Create gradient
+        const gradient = canvasCtx.createLinearGradient(0, 0, canvas.width, 0);
+        gradient.addColorStop(0, '#bb86fc');
+        gradient.addColorStop(0.5, '#03dac6');
+        gradient.addColorStop(1, '#bb86fc');
+        canvasCtx.strokeStyle = gradient;
 
-            this.ctx.clearRect(0, 0, width, height);
-            this.ctx.lineWidth = 3;
+        canvasCtx.beginPath();
 
-            // Create gradient
-            const gradient = this.ctx.createLinearGradient(0, 0, width, 0);
-            gradient.addColorStop(0, '#7c4dff');
-            gradient.addColorStop(0.5, '#00e676');
-            gradient.addColorStop(1, '#ff5252');
+        const sliceWidth = canvas.width * 1.0 / bufferLength;
+        let x = 0;
 
-            this.ctx.strokeStyle = gradient;
-            this.ctx.beginPath();
+        for (let i = 0; i < bufferLength; i++) {
+            const v = dataArray[i] / 128.0;
+            const y = v * canvas.height / 2;
 
-            const sliceWidth = width / bufferLength;
-            let x = 0;
-
-            for (let i = 0; i < bufferLength; i++) {
-                const v = dataArray[i] / 128.0;
-                const y = v * (height / 2);
-
-                if (i === 0) {
-                    this.ctx.moveTo(x, y);
-                } else {
-                    this.ctx.lineTo(x, y);
-                }
-
-                x += sliceWidth;
+            if (i === 0) {
+                canvasCtx.moveTo(x, y);
+            } else {
+                canvasCtx.lineTo(x, y);
             }
 
-            this.ctx.lineTo(width, height / 2);
-            this.ctx.stroke();
-        };
+            x += sliceWidth;
+        }
 
-        draw();
+        canvasCtx.lineTo(canvas.width, canvas.height / 2);
+        canvasCtx.stroke();
     }
-}
-
-// Initialize the app
-window.addEventListener('DOMContentLoaded', () => {
-    window.voiceTransformer = new VoiceTransformer();
 });

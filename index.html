@@ -4,85 +4,38 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description"
-        content="Simple Voice Transformer - Transform your voice with fun effects and real-time visualization.">
-    <title>Voice Morph | AI Audio Transformer</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <title>Voice Transformer</title>
     <link rel="stylesheet" href="style.css">
+    <link rel="icon"
+        href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎤</text></svg>">
 </head>
 
 <body>
-    <div class="app-container">
+    <div class="container">
         <header>
-            <div class="logo">
-                <span class="logo-icon">🎙️</span>
-                <h1>VOICE<span>MORPH</span></h1>
-            </div>
-            <p class="subtitle">Real-time Audio Modulation & Visualization</p>
+            <h1>Voice Transformer</h1>
+            <p>Transform your voice with fun effects!</p>
         </header>
 
         <main>
-            <section class="visualizer-container">
-                <canvas id="visualizer"></canvas>
-                <div class="visualizer-overlay"></div>
-            </section>
+            <div class="visualizer-container">
+                <canvas id="visualizer" width="800" height="200"></canvas>
+            </div>
 
-            <section class="controls">
-                <div class="main-action">
-                    <button id="toggle-mic" class="btn-primary">
-                        <span class="icon">🎤</span>
-                        <span class="text">Start Microphone</span>
-                    </button>
-                    <div id="status-indicator" class="status">
-                        <span class="pulse"></span>
-                        <span class="status-text">Microphone Offline</span>
-                    </div>
+            <div class="controls">
+                <button id="start-btn" class="primary-btn">Start Microphone</button>
+                <div id="effect-buttons" class="effect-grid disabled">
+                    <button class="effect-btn active" data-effect="normal">Normal</button>
+                    <button class="effect-btn" data-effect="robot">Robot</button>
+                    <button class="effect-btn" data-effect="alien">Alien</button>
+                    <button class="effect-btn" data-effect="scary">Scary</button>
+                    <button class="effect-btn" data-effect="echo">Echo</button>
                 </div>
-
-                <div class="effects-grid">
-                    <button class="effect-card active" data-effect="none">
-                        <div class="effect-icon">👤</div>
-                        <h3>Natural</h3>
-                        <p>Clean bypass</p>
-                    </button>
-                    <button class="effect-card" data-effect="alien">
-                        <div class="effect-icon">👽</div>
-                        <h3>Alien</h3>
-                        <p>Extraterrestrial modulation</p>
-                    </button>
-                    <button class="effect-card" data-effect="robot">
-                        <div class="effect-icon">🤖</div>
-                        <h3>Evil Robot</h3>
-                        <p>Metallic & Distorted</p>
-                    </button>
-                    <button class="effect-card" data-effect="chipmunk">
-                        <div class="effect-icon">🐿️</div>
-                        <h3>Chipmunk</h3>
-                        <p>High pitch fun</p>
-                    </button>
-                    <button class="effect-card" data-effect="monster">
-                        <div class="effect-icon">👹</div>
-                        <h3>Monster</h3>
-                        <p>Deep & Threatening</p>
-                    </button>
-                    <button class="effect-card" data-effect="telephone">
-                        <div class="effect-icon">☎️</div>
-                        <h3>Telephone</h3>
-                        <p>Vintage radio feel</p>
-                    </button>
-                </div>
-
-                <div class="volume-control">
-                    <label for="output-volume">Output Volume</label>
-                    <input type="range" id="output-volume" min="0" max="1" step="0.01" value="0.5">
-                </div>
-            </section>
+            </div>
         </main>
 
         <footer>
-            <p>Created with ✨ using Web Audio API</p>
+            <p>Built with Web Audio API</p>
         </footer>
     </div>
     <script src="app.js"></script>
